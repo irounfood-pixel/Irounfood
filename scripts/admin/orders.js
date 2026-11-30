@@ -126,14 +126,14 @@ function printCalendarStatements(ds,orderId){
  popup.document.open();popup.document.write(calendarStatementsHtml(ds,orders));popup.document.close();
 }
 
-function canEditOrder(order){return order&&['주문접수','준비중'].includes(order.order_status);}
+function canEditOrder(order){return order&&['주문접수','준비중','출고완료'].includes(order.order_status);}
 function openEditOrder(id){
  const o=state.orders.find(x=>x.id===id);
- if(!canEditOrder(o))return toast('출고 전 주문접수·준비중 주문만 수정할 수 있습니다.');
+ if(!canEditOrder(o))return toast('주문접수·준비중·출고완료 주문을 수정할 수 있습니다.');
  window.__editingOrder={id:o.id,updated_at:o.updated_at,busy:false};
  const field=(label,id,value,type='text')=>'<div class="field"><label for="'+id+'">'+label+'</label><input id="'+id+'" type="'+type+'" value="'+esc(value||'')+'"></div>';
  openModal('<div class="between"><h2 style="margin:0">주문 '+esc(o.order_no)+' 수정</h2><button type="button" class="btn light" onclick="closeModal()">닫기</button></div>'
-  +'<p class="muted">승인된 주문을 관리자가 수정합니다. 저장 시 재고는 차감되지 않습니다.</p><div class="formgrid">'
+  +'<p class="muted">'+(o.order_status==='출고완료'?'출고완료 주문입니다. 품목·수량 변경에 따라 재고가 추가 차감되거나 복원되며 출고완료 상태는 유지됩니다.':'승인된 주문을 관리자가 수정합니다. 저장 시 재고는 차감되지 않습니다.')+'</p><div class="formgrid">'
   +field('주문일','edit-order-date',o.order_date,'date')+field('기관/고객명 *','edit-order-customer',o.customer_name)
   +partnerSelect('edit-order-partner',orderPartnerType(o))
   +field('담당자/수령인','edit-order-manager',o.manager_name)+field('연락처','edit-order-contact',o.contact)
