@@ -54,6 +54,13 @@ Deno.serve(async(req:Request)=>{
    p_sheet_id:sheet_id,p_token_hash:digest
   });
   if(deletedErr)return json({ok:false,error:"deleted row sync failed"},422);
+  // Opt-in read-only ML export; legacy sync calls keep the same response and behavior.
+  if(action==='sync' && payload?.include_ml_readonly===true && sheet_id==='1lgXZtokJqUfvBibMmXgEPfu7KjTCteIigU_NcVYndfM'){
+   const {data:allOrders,error:allErr}=await db.rpc("ml_sheet_readonly_orders",{p_sheet_id:sheet_id,p_token_hash:digest});
+   if(allErr||!Array.isArray(allOrders))return json({ok:false,error:"ML read-only export failed"},422);
+   return json({ok:true,ingest,mutation,status_rows:status||[],deleted_uids:deleted||[],ml_readonly_orders:allOrders});
+  }
   return json({ok:true,ingest,mutation,status_rows:status||[],deleted_uids:deleted||[]});
  }catch(_){return json({ok:false,error:"invalid request"},400);}
 });
+

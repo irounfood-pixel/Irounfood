@@ -71,3 +71,18 @@ test('existing project-only UID becomes visible to the separate portal without c
  assert.equal(f.context.sourceUid_(f.sheet,2,new Set()),uid);
  assert.equal(visibility,'DOCUMENT'); assert.equal(f.metadata.length,1);
 });
+
+
+test('ML export preserves tracking text and rejects duplicate items', ()=>{
+ const {context}=fixture();
+ const x={item_id:'99',order_no:'260080',order_date:'2026-11-04',ship_date:'2026-11-11',product:'글자생과자',quantity:20,order_status:'출고완료',tracking:'0012345',ice_small:0,ice_medium:1,ice_large:0,paper_medium:0,paper_large:0,photos:4,source:'관리자 직접등록',recipient:'private',address:'private'};
+ const result=context.mlReadonlyOrderValues_([x]);
+ assert.equal(result[0].length,14);
+ assert.equal(result[0][6],'0012345');
+ assert.equal(result[0][12],4);
+ assert.ok(!JSON.stringify(result).includes('private'));
+ assert.throws(()=>context.mlReadonlyOrderValues_([x,x]),/식별/);
+ assert.throws(()=>context.mlReadonlyOrderValues_([{...x,quantity:-1}]),/수량/);
+ assert.equal(context.mlReadonlyOrderValues_([{...x,product:'=IMPORTDATA("x")'}])[0][3][0],"'");
+ assert.equal(context.mlReadonlyOrderValues_([]).length,0);
+});

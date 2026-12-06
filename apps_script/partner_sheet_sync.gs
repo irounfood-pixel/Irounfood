@@ -12,6 +12,9 @@
  * Apps Script 메뉴/엑셀 업로드 UI는 이 독립형 스크립트에 포함되지 않습니다.
  */
 const ROW_KEY = 'IROUN_PARTNER_SOURCE_UID_V2';
+const ML_READONLY_SHEET_ID = '1lgXZtokJqUfvBibMmXgEPfu7KjTCteIigU_NcVYndfM';
+const ML_READONLY_TAB_ID = 620261206;
+const ML_READONLY_TAB_NAME = 'ML 전체 주문 조회';
 function getPartnerConfigs_() {
  const raw=PropertiesService.getScriptProperties().getProperty('SHEETS_CONFIG');
  const arr=JSON.parse(raw||'[]');
@@ -81,10 +84,10 @@ function syncOnePartnerSheet_(cfg) {
   if(!sheet)throw new Error('주문입력 탭을 찾을 수 없습니다.');
   const last=sheet.getLastRow(), endpoint=cfg.edge_url||PropertiesService.getScriptProperties().getProperty('EDGE_URL');
   if(!endpoint || !/^https:\/\/[a-z0-9-]+\.supabase\.co\/functions\/v1\//.test(endpoint))throw new Error('EDGE_URL을 확인하세요.');
-  if(last<2)return;
+  if(last<2 && cfg.sheet_id!==ML_READONLY_SHEET_ID)return;
   if(last>20000)throw new Error('주문 시트 행 수 초과');
-  const values=sheet.getRange(2,1,last-1,8).getValues();
-  const display=sheet.getRange(2,1,last-1,8).getDisplayValues();
+  const values=last>=2?sheet.getRange(2,1,last-1,8).getValues():[];
+  const display=last>=2?sheet.getRange(2,1,last-1,8).getDisplayValues():[];
   const used=new Set(),rows=[];
   for(let i=0;i<values.length;i++){
    const raw=values[i],text=display[i],rowNo=i+2;
@@ -115,13 +118,17 @@ function syncOnePartnerSheet_(cfg) {
    writePartnerShipping_(ss,result.status_rows);
    protectPartnerSheet_(ss,result.status_rows);
   }
+  if(cfg.sheet_id===ML_READONLY_SHEET_ID){
+   if(!Array.isArray(result.ml_readonly_orders))throw new Error('ML 전체 주문 응답 누락: 기존 조회 탭 유지');
+   writeMLReadonlyOrders_(ss,result.ml_readonly_orders);
+  }
  }finally {lock.releaseLock();}
 }
 function postPartnerRows_(endpoint,cfg,rows) {
  const res=UrlFetchApp.fetch(endpoint,{
   method:'post',contentType:'application/json',
   headers:{Authorization:'Bearer '+cfg.token},
-  payload:JSON.stringify({sheet_id:cfg.sheet_id,rows}),
+  payload:JSON.stringify({sheet_id:cfg.sheet_id,rows,...(cfg.sheet_id===ML_READONLY_SHEET_ID?{include_ml_readonly:true}:{})}),
   muteHttpExceptions:true
  });
  const body=JSON.parse(res.getContentText()||'{}');
@@ -240,4 +247,59 @@ function mirrorMLApproved_(sheet,states){
   if(key(old)!==key(fields)){sheet.getRange(row,6).setNumberFormat('@');sheet.getRange(row,1,1,8).setValues([fields.map(v=>/^[=+@\-]/.test(v)?"'"+v:v)]);}
   return {...item,source_row:row};
  });
+}
+
+
+// Read-only projection; never write direct orders to 주문입력 or ingest them.
+function mlReadonlyOrderValues_(orders){
+ if(!Array.isArray(orders)||orders.length>2000)throw new Error('ML 전체 주문 응답 범위 오류');
+ const seen=new Set();
+ const stringCell=value=>{
+  const v=String(value??'');
+  return /^[=+\-@\t\r\n]/.test(v)?"'"+v:v;
+ };
+ const count=value=>{
+  const n=Number(value);
+  if(!Number.isSafeInteger(n)||n<0)throw new Error('ML 수량 형식 오류');
+  return n;
+ };
+ return orders.map(o=>{
+  if(!o||!/^\d+$/.test(String(o.item_id??''))||seen.has(String(o.item_id))||!o.order_no||
+     !['거래처 시트 연결','관리자 직접등록'].includes(o.source))throw new Error('ML 상품행 식별 오류');
+  seen.add(String(o.item_id));
+  return [stringCell(o.order_no),stringCell(o.order_date),stringCell(o.ship_date),
+   stringCell(o.product),count(o.quantity),stringCell(o.order_status),stringCell(o.tracking),
+   count(o.ice_small),count(o.ice_medium),count(o.ice_large),count(o.paper_medium),count(o.paper_large),
+   count(o.photos),stringCell(o.source)];
+ });
+}
+function writeMLReadonlyOrders_(ss,orders){
+ if(ss.getId()!==ML_READONLY_SHEET_ID)throw new Error('ML 전용 시트 ID 불일치');
+ const values=mlReadonlyOrderValues_(orders);
+ const headers=['주문번호','주문일','발송일','상품명','수량','주문상태','송장번호','아이스박스 소','아이스박스 중','아이스박스 대','종이박스 중','종이박스 대','사진 수','등록 경로'];
+ const sh=ss.getSheets().find(x=>x.getSheetId()===ML_READONLY_TAB_ID);
+ if(!sh)throw new Error('기존 ML 전체 주문 조회 탭을 찾을 수 없습니다. 원본 시트 유지');
+ const other=ss.getSheetByName(ML_READONLY_TAB_NAME);
+ if(other&&other.getSheetId()!==sh.getSheetId())throw new Error('ML 조회 탭 이름 충돌');
+ if(![ML_READONLY_TAB_NAME,'ML 전체 주문 조회(12월 6일 기준)'].includes(sh.getName()))throw new Error('ML 조회 탭 이름 확인 필요');
+ const owner=ss.getOwner();
+ if(!owner||!owner.getEmail())throw new Error('ML 조회 탭 소유자 확인 필요');
+ let protection=sh.getProtections(SpreadsheetApp.ProtectionType.SHEET).find(x=>['IROUN_ML_READONLY_V1','운영 DB 조회용 수동 사본 — 원본 주문 입력 금지'].includes(x.getDescription()));
+ if(!protection)protection=sh.protect();
+ protection.setDescription('IROUN_ML_READONLY_V1');
+ restrictPartnerProtection_(protection,owner.getEmail());
+ const oldLast=sh.getLastRow(), needed=values.length+2;
+ if(sh.getMaxRows()<needed)sh.insertRowsAfter(sh.getMaxRows(),needed-sh.getMaxRows());
+ if(sh.getMaxColumns()<14)sh.insertColumnsAfter(sh.getMaxColumns(),14-sh.getMaxColumns());
+ sh.getRange(2,1,needed-1,4).setNumberFormat('@');
+ sh.getRange(2,6,needed-1,2).setNumberFormat('@');
+ sh.getRange(2,14,needed-1,1).setNumberFormat('@');
+ sh.getRange(2,1,needed-1,14).setValues([headers,...values]);
+ if(oldLast>needed)sh.getRange(needed+1,1,oldLast-needed,14).clearContent();
+ const filter=sh.getFilter();
+ if(filter&&filter.getRange().getNumRows()!==needed-1)filter.remove();
+ if(!sh.getFilter()&&values.length)sh.getRange(2,1,needed-1,14).createFilter();
+ sh.setFrozenRows(2);
+ sh.getRange(1,1).setValue('ML 전체 주문 조회 — 최종 갱신: '+Utilities.formatDate(new Date(),'Asia/Seoul','yyyy-MM-dd HH:mm:ss')+' (송장·박스·사진은 주문 단위)');
+ if(sh.getName()!==ML_READONLY_TAB_NAME)sh.setName(ML_READONLY_TAB_NAME);
 }
