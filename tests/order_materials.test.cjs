@@ -60,13 +60,18 @@ for(const name of names){
 assert.equal(m.calculate({name:'과자집',quantity:30}).ingredients.find(x=>x.name==='웨하스(8개)').quantity,30);
 assert.equal(m.calculate({name:'도넛',quantity:30}).ingredients.find(x=>x.name==='미니도넛').quantity,120);
 assert.equal(m.calculate({name:'화과자',quantity:30}).ingredients.filter(x=>x.name.startsWith('생과자')).length,5);
-assert.equal(m.calculate({name:'감정컵케이크',quantity:30}).ingredients.filter(x=>x.name.startsWith('생과자')).length,3);
+assert.equal(m.calculate({name:'감정컵케이크',quantity:30}).ingredients.filter(x=>x.name.startsWith('생과자')).length,4);
 assert.equal(m.calculate({name:'과자집',quantity:Number.MAX_SAFE_INTEGER}).reason,'수량 범위 초과');
 assert.equal(m.calculate({name:'__proto__',quantity:30}).registered,false);
 assert.equal(m.calculate({name:'constructor',quantity:30}).registered,false);
-assert(m.render({name:'과자집',quantity:30}).includes('최신 구성 확인 필요'));
+for(const name of names){
+ for(const out of [m.render({name,quantity:30}),m.renderPacking([{name,quantity:30}],{})]){
+  assert(!out.includes('2026-10-14'));
+  assert(!out.includes('최신 구성 확인 필요'));
+  assert(!out.includes('키트 종류별 별도 계산'));
+ }
+}
 assert(m.render({name:'식빵카나페',quantity:30}).includes('사용자 확인 구성'));
-assert(m.render({name:'식빵카나페',quantity:30}).includes('키트 종류별 별도 계산'));
 fs.writeFileSync('qa/all-products.html',docs.renderDocument({type:'delivery',rows:names.map(name=>({name,quantity:30,materialsHtml:m.render({name,quantity:30})}))}));
 console.log('All 12 products, source status, shared supplies, portion labels, overflow and hostile names passed.');
 for(const [name,grams] of [['뻥스케이크',40],['감정컵케이크',40],['과자집',15]]){
@@ -159,11 +164,11 @@ console.log('Duplicate same-type lines: tablecloth automatic count suppressed wi
 for(const name of ['감정컵케이크','표정컵케이크']){
  for(const quantity of [1,30]){
   const dough=m.calculate({name,quantity}).ingredients.filter(x=>x.name.startsWith('생과자'));
-  assert.deepStrictEqual(dough,['흰색','빨강','갈색'].map(color=>({name:'생과자 '+color+' (15g)',quantity,unit:'봉'})));
+  assert.deepStrictEqual(dough,['흰색','빨강','갈색','노란색'].map(color=>({name:'생과자 '+color+' (15g)',quantity,unit:'봉'})));
   for(const output of [m.render({name,quantity}),m.renderPacking([{name,quantity}],{})]){
-   for(const color of ['흰색','빨강','갈색'])assert(output.includes('생과자 '+color+' (15g)'));
-   for(const color of ['노색','검색','초색'])assert(!output.includes('생과자 '+color));
+   for(const color of ['흰색','빨강','갈색','노란색'])assert(output.includes('생과자 '+color+' (15g)'));
+   for(const color of ['검색','초색'])assert(!output.includes('생과자 '+color));
   }
  }
 }
-console.log('Cupcake and alias: three 15g dough portions, white/red/brown, one per kit; compact and packing outputs passed.');
+console.log('Cupcake and alias: four 15g dough portions, white/red/brown/yellow, one per kit; compact and packing outputs passed.');
