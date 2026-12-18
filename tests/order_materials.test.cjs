@@ -60,7 +60,7 @@ for(const name of names){
 assert.equal(m.calculate({name:'과자집',quantity:30}).ingredients.find(x=>x.name==='웨하스(8개)').quantity,30);
 assert.equal(m.calculate({name:'도넛',quantity:30}).ingredients.find(x=>x.name==='미니도넛').quantity,120);
 assert.equal(m.calculate({name:'화과자',quantity:30}).ingredients.filter(x=>x.name.startsWith('생과자')).length,5);
-assert.equal(m.calculate({name:'감정컵케이크',quantity:30}).ingredients.filter(x=>x.name.startsWith('생과자')).length,4);
+assert.equal(m.calculate({name:'감정컵케이크',quantity:30}).ingredients.filter(x=>x.name.startsWith('생과자')).length,5);
 assert.equal(m.calculate({name:'과자집',quantity:Number.MAX_SAFE_INTEGER}).reason,'수량 범위 초과');
 assert.equal(m.calculate({name:'__proto__',quantity:30}).registered,false);
 assert.equal(m.calculate({name:'constructor',quantity:30}).registered,false);
@@ -161,14 +161,16 @@ assert(m.render({name:'도넛',quantity:5},[{name:'도넛',quantity:5},{name:'�
 console.log('Duplicate same-type lines: tablecloth automatic count suppressed with explicit warning; other types unaffected.');
 
 
-for(const name of ['감정컵케이크','표정컵케이크']){
+for(const name of ['화과자','글자생과자','캐릭터생과자','감정컵케이크','표정컵케이크','글자/캐릭터생과자']){
  for(const quantity of [1,30]){
   const dough=m.calculate({name,quantity}).ingredients.filter(x=>x.name.startsWith('생과자'));
-  assert.deepStrictEqual(dough,['흰색','빨강','갈색','노란색'].map(color=>({name:'생과자 '+color+' (15g)',quantity,unit:'봉'})));
+  assert.deepStrictEqual(dough,['흰색','노란색','다홍색','갈색','초록색'].map(color=>({name:'생과자 '+color+' (15g)',quantity,unit:'봉'})));
   for(const output of [m.render({name,quantity}),m.renderPacking([{name,quantity}],{})]){
-   for(const color of ['흰색','빨강','갈색','노란색'])assert(output.includes('생과자 '+color+' (15g)'));
-   for(const color of ['검색','초색'])assert(!output.includes('생과자 '+color));
+   const colors=['흰색','노란색','다홍색','갈색','초록색'];
+   const positions=colors.map(color=>output.indexOf('생과자 '+color+' (15g)'));
+   assert(positions.every((pos,i)=>pos>=0&&(i===0||pos>positions[i-1])),name+' color order');
+   for(const color of ['노색','빨색','빨강','검색','초색'])assert(!output.includes('생과자 '+color));
   }
  }
 }
-console.log('Cupcake and alias: four 15g dough portions, white/red/brown/yellow, one per kit; compact and packing outputs passed.');
+console.log('All dough products and aliases: five 15g portions in white/yellow/vermilion/brown/green order; compact and packing outputs passed.');
